@@ -3,11 +3,16 @@
 #include "MainWindow.xaml.h"
 
 #include <winrt/Microsoft.UI.Input.h>
+#include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
+#include <winrt/Microsoft.UI.Xaml.Printing.h>
+#include <winrt/Windows.Graphics.Printing.h>
 #include <winrt/Windows.UI.Text.h>
 
 #include "cudamath/repl.hpp"
 
 #include <microsoft.ui.xaml.window.h>
+#include <PrintManagerInterop.h>
+#include <robuffer.h>
 #include <shobjidl.h>
 
 #include <coroutine>
@@ -61,6 +66,13 @@ std::string quotePath(const std::string& path) {
         throw std::runtime_error("paths cannot contain a single quote");
     }
     return "'" + path + "'";
+}
+
+void ScrollOutputToEnd(winrt::Microsoft::UI::Xaml::Controls::ScrollViewer const& viewer) {
+    viewer.UpdateLayout();
+    const double bottom = viewer.ScrollableHeight();
+    viewer.ScrollToVerticalOffset(bottom);
+    viewer.ChangeView(nullptr, winrt::box_value(bottom).as<winrt::Windows::Foundation::IReference<double>>(), nullptr, true);
 }
 
 std::wstring megabytes(double bytes) {
@@ -139,6 +151,23 @@ struct UiResume {
 
 namespace winrt::CudaMathGui::implementation {
 
+struct FigureWindow {
+    int documentId{0};
+    int figureId{0};
+    bool closingDocument{false};
+    bool closeRequested{false};
+    bool printRegistered{false};
+    HWND hwnd{nullptr};
+    Microsoft::UI::Xaml::Window window{nullptr};
+    Microsoft::UI::Xaml::Media::Imaging::WriteableBitmap bitmap{nullptr};
+    winrt::Windows::Graphics::Printing::PrintManager manager{nullptr};
+    winrt::event_token requested{};
+    winrt::Microsoft::UI::Xaml::Printing::PrintDocument printDocument{nullptr};
+    winrt::Windows::Foundation::IAsyncOperation<bool> printUi{nullptr};
+};
+
+MainWindow::~MainWindow() = default;
+
 MainWindow::MainWindow() {
     InitializeComponent();
     uiQueue_ = DispatcherQueue();
@@ -194,16 +223,23 @@ int MainWindow::AddTab(cudamath::Session& session) {
     root.ColumnDefinitions().Append(symbolColumn);
 
     FontFamily consolas{L"Consolas"};
-    TextBox output;
-    output.IsReadOnly(true);
-    output.AcceptsReturn(true);
-    output.TextWrapping(TextWrapping::NoWrap);
+    TextBlock output;
     output.FontFamily(consolas);
-    output.HorizontalAlignment(HorizontalAlignment::Stretch);
-    output.VerticalAlignment(VerticalAlignment::Stretch);
+    output.IsTextSelectionEnabled(true);
+    output.TextWrapping(TextWrapping::NoWrap);
+    output.HorizontalAlignment(HorizontalAlignment::Left);
+    output.VerticalAlignment(VerticalAlignment::Top);
     output.Margin(Thickness{6, 6, 3, 3});
-    Grid::SetRow(output, 0);
-    Grid::SetColumn(output, 0);
+    ScrollViewer outputScroll;
+    outputScroll.Content(output);
+    outputScroll.HorizontalScrollBarVisibility(ScrollBarVisibility::Auto);
+    outputScroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+    outputScroll.HorizontalScrollMode(ScrollMode::Auto);
+    outputScroll.VerticalScrollMode(ScrollMode::Auto);
+    outputScroll.HorizontalAlignment(HorizontalAlignment::Stretch);
+    outputScroll.VerticalAlignment(VerticalAlignment::Stretch);
+    Grid::SetRow(outputScroll, 0);
+    Grid::SetColumn(outputScroll, 0);
 
     TextBox input;
     input.AcceptsReturn(true);
@@ -234,14 +270,36 @@ int MainWindow::AddTab(cudamath::Session& session) {
     Grid::SetRow(inputHost, 1);
     Grid::SetColumn(inputHost, 0);
     input.PreviewKeyDown([this, id](IInspectable const&, KeyRoutedEventArgs const& args) {
-        if (args.Key() != Windows::System::VirtualKey::Enter) return;
-        if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) return;
         auto* tab = Find(id);
         if (tab == nullptr) return;
+        const auto key = args.Key();
+        if (key == Windows::System::VirtualKey::Up || key == Windows::System::VirtualKey::Down) {
+            args.Handled(true);
+            if (tab->commands.empty()) return;
+            if (key == Windows::System::VirtualKey::Up) {
+                if (tab->commandIndex == tab->commands.size()) tab->draft = std::wstring(tab->input.Text());
+                if (tab->commandIndex == 0) return;
+                --tab->commandIndex;
+            } else if (tab->commandIndex >= tab->commands.size()) {
+                return;
+            } else {
+                ++tab->commandIndex;
+            }
+            const winrt::hstring shown = tab->commandIndex >= tab->commands.size() ? winrt::hstring(tab->draft) : winrt::hstring(tab->commands[tab->commandIndex]);
+            tab->input.Text(shown);
+            tab->input.SelectionStart(static_cast<int32_t>(shown.size()));
+            tab->input.SelectionLength(0);
+            return;
+        }
+        if (key != Windows::System::VirtualKey::Enter) return;
+        if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) return;
         const std::string text = narrow(tab->input.Text());
         if (cudamath::submissionIsOpen(text)) return;
         args.Handled(true);
         if (text.find_first_not_of(" \t\r\n") == std::string::npos) return;
+        tab->commands.push_back(std::wstring(tab->input.Text()));
+        tab->commandIndex = tab->commands.size();
+        tab->draft.clear();
         tab->input.Text(L"");
         Run(id, text, true);
     });
@@ -273,7 +331,7 @@ int MainWindow::AddTab(cudamath::Session& session) {
     Grid::SetRow(detail, 1);
     Grid::SetColumn(detail, 1);
 
-    root.Children().Append(output);
+    root.Children().Append(outputScroll);
     root.Children().Append(inputHost);
     root.Children().Append(symbols);
     root.Children().Append(detail);
@@ -484,6 +542,7 @@ int MainWindow::AddTab(cudamath::Session& session) {
     TabState state;
     state.session = &session;
     state.output = output;
+    state.outputScroll = outputScroll;
     state.input = input;
     state.symbols = symbols;
     state.source = source;
@@ -607,6 +666,16 @@ void MainWindow::Append(TabState& tab, const std::string& text) {
     next += text;
     if (next.back() != '\n') next.push_back('\n');
     tab.output.Text(widen(next));
+    auto viewer = tab.outputScroll;
+    auto once = std::make_shared<winrt::event_token>();
+    *once = viewer.LayoutUpdated([viewer, once](IInspectable const&, IInspectable const&) {
+        viewer.LayoutUpdated(*once);
+        ScrollOutputToEnd(viewer);
+    });
+    ScrollOutputToEnd(viewer);
+    viewer.DispatcherQueue().TryEnqueue(winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, [viewer] {
+        ScrollOutputToEnd(viewer);
+    });
 }
 
 void MainWindow::Run(int id, const std::string& command, bool echo) {
@@ -697,6 +766,7 @@ void MainWindow::StartWorker() {
                     cudaFreeBytes_ = freeBytes;
                     RefreshSymbols(work->id);
                     RefreshHeader(work->id);
+                    ShowFigures(work->id);
                 }
                 if (runningId_ == work->id) runningId_ = -1;
                 RefreshStatus();
@@ -803,7 +873,14 @@ void MainWindow::RefreshSymbols(int id) {
     tab->symbols.Items().Clear();
     int selectAt = -1;
     int index = 0;
+    const auto ans = tab->session->vars.find("ans");
+    if (ans != tab->session->vars.end()) {
+        if (ans->first == selected) selectAt = index;
+        tab->symbols.Items().Append(box_value(widen(ans->second.whosLine(ans->first))));
+        ++index;
+    }
     for (const auto& entry : tab->session->vars) {
+        if (entry.first == "ans") continue;
         if (entry.first == selected) selectAt = index;
         tab->symbols.Items().Append(box_value(widen(entry.second.whosLine(entry.first))));
         ++index;
@@ -881,6 +958,7 @@ void MainWindow::RemoveTab(int id) {
         DropQueued(id);
         return;
     }
+    CloseFigures(id);
     cudamath::Session* session = tab->session;
     Border frame = tab->frame;
     tabs_.erase(id);
@@ -1090,7 +1168,258 @@ winrt::fire_and_forget MainWindow::ExitAsync() {
         }
     }
     allowClose_ = true;
+    std::vector<int> openIds;
+    for (const auto& entry : tabs_) openIds.push_back(entry.first);
+    for (int openId : openIds) CloseFigures(openId);
     Close();
+}
+
+void MainWindow::ShowFigures(int id) {
+    auto* tab = Find(id);
+    if (tab == nullptr || tab->session == nullptr) return;
+    for (const auto& figure : tab->session->figures) {
+        if (!tab->shownFigures.insert(figure.id).second) continue;
+        OpenFigure(id, figure.id);
+    }
+}
+
+void MainWindow::OpenFigure(int documentId, int figureId) {
+    auto* tab = Find(documentId);
+    if (tab == nullptr || tab->session == nullptr) return;
+    const cudamath::Figure* source = nullptr;
+    for (const auto& figure : tab->session->figures) {
+        if (figure.id == figureId) source = &figure;
+    }
+    if (source == nullptr || source->width <= 0 || source->height <= 0) return;
+    const std::size_t pixels = static_cast<std::size_t>(source->width) * static_cast<std::size_t>(source->height);
+    if (source->rgb.size() < pixels * 3) return;
+
+    auto state = std::make_shared<FigureWindow>();
+    state->documentId = documentId;
+    state->figureId = figureId;
+    using winrt::Microsoft::UI::Xaml::Media::Imaging::WriteableBitmap;
+    WriteableBitmap bitmap(source->width, source->height);
+    auto buffer = bitmap.PixelBuffer();
+    uint8_t* bytes = nullptr;
+    winrt::check_hresult(buffer.as<::Windows::Storage::Streams::IBufferByteAccess>()->Buffer(&bytes));
+    for (std::size_t i = 0; i < pixels; ++i) {
+        bytes[i * 4 + 0] = source->rgb[i * 3 + 2];
+        bytes[i * 4 + 1] = source->rgb[i * 3 + 1];
+        bytes[i * 4 + 2] = source->rgb[i * 3 + 0];
+        bytes[i * 4 + 3] = 255;
+    }
+    bitmap.Invalidate();
+    state->bitmap = bitmap;
+
+    Window window;
+    const std::wstring title = L"Figure " + std::to_wstring(figureId) + L" " + widen(source->kind);
+    window.Title(title);
+    Grid root;
+    root.Background(SolidColorBrush{Windows::UI::Colors::White()});
+    RowDefinition chartRow;
+    chartRow.Height(GridLength{1, GridUnitType::Star});
+    RowDefinition barRow;
+    barRow.Height(GridLength{0, GridUnitType::Auto});
+    root.RowDefinitions().Append(chartRow);
+    root.RowDefinitions().Append(barRow);
+
+    Image image;
+    image.Source(bitmap);
+    image.Stretch(Stretch::Uniform);
+    image.HorizontalAlignment(HorizontalAlignment::Stretch);
+    image.VerticalAlignment(VerticalAlignment::Stretch);
+    root.Children().Append(image);
+    Grid::SetRow(image, 0);
+
+    auto makeButton = [](const wchar_t* label) {
+        Button button;
+        button.Content(box_value(winrt::hstring(label)));
+        button.Padding(Thickness{16, 8, 16, 8});
+        button.MinWidth(88);
+        button.MinHeight(40);
+        button.VerticalAlignment(VerticalAlignment::Center);
+        button.Foreground(SolidColorBrush{Windows::UI::Colors::Black()});
+        button.Background(SolidColorBrush{Windows::UI::Colors::White()});
+        return button;
+    };
+    Button print = makeButton(L"Print");
+    Button copy = makeButton(L"Copy");
+    Button save = makeButton(L"Save");
+    print.Click([this, state](IInspectable const&, RoutedEventArgs const&) { PrintFigure(state); });
+    copy.Click([this, state](IInspectable const&, RoutedEventArgs const&) { CopyFigure(state->documentId, state->figureId); });
+    save.Click([this, state](IInspectable const&, RoutedEventArgs const&) { SaveFigureAsync(state->documentId, state->figureId, state->hwnd); });
+
+    StackPanel buttons;
+    buttons.Orientation(Orientation::Horizontal);
+    buttons.Spacing(8);
+    buttons.Padding(Thickness{8, 3, 8, 3});
+    buttons.Children().Append(print);
+    buttons.Children().Append(copy);
+    buttons.Children().Append(save);
+    Border bar;
+    bar.Background(SolidColorBrush{Windows::UI::Color{255, 243, 243, 243}});
+    bar.RequestedTheme(ElementTheme::Light);
+    bar.Child(buttons);
+    root.Children().Append(bar);
+    Grid::SetRow(bar, 1);
+    window.Content(root);
+
+    HWND figureHwnd{};
+    window.as<::IWindowNative>()->get_WindowHandle(&figureHwnd);
+    state->hwnd = figureHwnd;
+    state->window = window;
+    SetWindowLongPtr(figureHwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(WindowHandle()));
+    auto weak = get_weak();
+    window.Closed([weak, documentId, figureId](IInspectable const&, WindowEventArgs const&) {
+        if (auto self = weak.get()) {
+            for (const auto& figure : self->figureWindows_) {
+                if (figure->documentId == documentId && figure->figureId == figureId) figure->closeRequested = true;
+            }
+            self->uiQueue_.TryEnqueue([weak, documentId, figureId] {
+                if (auto live = weak.get()) live->DropFigureWindow(documentId, figureId);
+            });
+        }
+    });
+    figureWindows_.push_back(state);
+    window.Activate();
+}
+
+void MainWindow::CloseFigures(int documentId) {
+    std::vector<std::shared_ptr<FigureWindow>> closing;
+    for (const auto& figure : figureWindows_) {
+        if (figure->documentId == documentId) closing.push_back(figure);
+    }
+    for (const auto& figure : closing) {
+        figure->closingDocument = true;
+        if (!figure->closeRequested && figure->window) {
+            figure->closeRequested = true;
+            figure->window.Close();
+        }
+    }
+}
+
+void MainWindow::DropFigureWindow(int documentId, int figureId) {
+    auto found = std::find_if(figureWindows_.begin(), figureWindows_.end(), [&](const std::shared_ptr<FigureWindow>& figure) {
+        return figure->documentId == documentId && figure->figureId == figureId;
+    });
+    if (found == figureWindows_.end()) return;
+    auto figure = *found;
+    if (!figure->closingDocument) {
+        if (auto* tab = Find(documentId)) {
+            if (tab->session != nullptr) cudamath::closeFigure(*tab->session, figureId);
+        }
+    }
+    if (figure->printRegistered && figure->manager) {
+        figure->manager.PrintTaskRequested(figure->requested);
+        figure->manager = nullptr;
+        figure->printRegistered = false;
+    }
+    figure->printDocument = nullptr;
+    figure->printUi = nullptr;
+    figureWindows_.erase(found);
+}
+
+void MainWindow::CopyFigure(int documentId, int figureId) {
+    auto* tab = Find(documentId);
+    if (tab == nullptr || tab->session == nullptr) return;
+    HWND owner = WindowHandle();
+    for (const auto& figure : figureWindows_) {
+        if (figure->documentId == documentId && figure->figureId == figureId) owner = figure->hwnd;
+    }
+    try {
+        cudamath::copyPlotFigure(*tab->session, {cudamath::Value::scalar(cudamath::DType::F64, figureId)});
+    } catch (const std::exception& error) {
+        MessageBoxW(owner, widen(error.what()).c_str(), L"CudaMath", MB_OK | MB_ICONERROR);
+    }
+}
+
+void MainWindow::PrintFigure(const std::shared_ptr<FigureWindow>& figure) {
+    if (figure == nullptr || figure->hwnd == nullptr) return;
+    try {
+        auto factory = winrt::get_activation_factory<winrt::Windows::Graphics::Printing::PrintManager, ::IPrintManagerInterop>();
+        if (!figure->printRegistered) {
+            winrt::check_hresult(factory->GetForWindow(figure->hwnd, winrt::guid_of<winrt::Windows::Graphics::Printing::PrintManager>(), winrt::put_abi(figure->manager)));
+            std::weak_ptr<FigureWindow> weakFigure = figure;
+            auto weak = get_weak();
+            figure->requested = figure->manager.PrintTaskRequested([weakFigure, weak](winrt::Windows::Graphics::Printing::PrintManager const&, winrt::Windows::Graphics::Printing::PrintTaskRequestedEventArgs const& args) {
+                auto deferral = args.Request().GetDeferral();
+                auto task = args.Request().CreatePrintTask(L"CudaMath", [weakFigure, weak](winrt::Windows::Graphics::Printing::PrintTaskSourceRequestedArgs const& source) {
+                    auto sourceDeferral = source.GetDeferral();
+                    auto self = weak.get();
+                    auto chart = weakFigure.lock();
+                    if (!self || !chart) {
+                        sourceDeferral.Complete();
+                        return;
+                    }
+                    const bool posted = self->uiQueue_.TryEnqueue([chart, source, sourceDeferral] {
+                        try {
+                            using winrt::Microsoft::UI::Xaml::Printing::PreviewPageCountType;
+                            winrt::Microsoft::UI::Xaml::Printing::PrintDocument document;
+                            Grid page;
+                            page.Background(SolidColorBrush{Windows::UI::Colors::White()});
+                            Image image;
+                            image.Source(chart->bitmap);
+                            image.Stretch(Stretch::Uniform);
+                            page.Children().Append(image);
+                            document.Paginate([document, page](IInspectable const&, winrt::Microsoft::UI::Xaml::Printing::PaginateEventArgs const& pageArgs) {
+                                try {
+                                    auto description = pageArgs.PrintTaskOptions().GetPageDescription(1);
+                                    page.Width(description.PageSize.Width);
+                                    page.Height(description.PageSize.Height);
+                                } catch (...) {
+                                }
+                                document.SetPreviewPageCount(1, PreviewPageCountType::Final);
+                            });
+                            document.GetPreviewPage([document, page](IInspectable const&, winrt::Microsoft::UI::Xaml::Printing::GetPreviewPageEventArgs const& preview) {
+                                document.SetPreviewPage(preview.PageNumber(), page);
+                            });
+                            document.AddPages([document, page](IInspectable const&, winrt::Microsoft::UI::Xaml::Printing::AddPagesEventArgs const&) {
+                                document.AddPage(page);
+                                document.AddPagesComplete();
+                            });
+                            chart->printDocument = document;
+                            source.SetSource(document.DocumentSource());
+                        } catch (...) {
+                        }
+                        sourceDeferral.Complete();
+                    });
+                    if (!posted) sourceDeferral.Complete();
+                });
+                task.Completed([](winrt::Windows::Graphics::Printing::PrintTask const&, winrt::Windows::Graphics::Printing::PrintTaskCompletedEventArgs const&) {});
+                deferral.Complete();
+            });
+            figure->printRegistered = true;
+        }
+        winrt::Windows::Foundation::IAsyncOperation<bool> operation{nullptr};
+        winrt::check_hresult(factory->ShowPrintUIForWindowAsync(figure->hwnd, winrt::guid_of<winrt::Windows::Foundation::IAsyncOperation<bool>>(), winrt::put_abi(operation)));
+        figure->printUi = operation;
+    } catch (const winrt::hresult_error& error) {
+        MessageBoxW(figure->hwnd, error.message().c_str(), L"CudaMath", MB_OK | MB_ICONERROR);
+    } catch (const std::exception& error) {
+        MessageBoxW(figure->hwnd, widen(error.what()).c_str(), L"CudaMath", MB_OK | MB_ICONERROR);
+    }
+}
+
+winrt::fire_and_forget MainWindow::SaveFigureAsync(int documentId, int figureId, HWND figureHwnd) {
+    auto lifetime = get_strong();
+    try {
+        FileSavePicker picker;
+        picker.as<::IInitializeWithWindow>()->Initialize(figureHwnd);
+        picker.SuggestedStartLocation(PickerLocationId::DocumentsLibrary);
+        picker.SuggestedFileName(L"Figure " + winrt::to_hstring(figureId));
+        picker.FileTypeChoices().Insert(L"PDF", winrt::single_threaded_vector<hstring>({L".pdf"}));
+        auto file = co_await picker.PickSaveFileAsync();
+        if (!file) co_return;
+        auto* tab = Find(documentId);
+        if (tab == nullptr || tab->session == nullptr) co_return;
+        std::string path = narrow(file.Path());
+        if (path.size() < 4 || _stricmp(path.substr(path.size() - 4).c_str(), ".pdf") != 0) path += ".pdf";
+        cudamath::savePlotFigure(*tab->session, {cudamath::Value::scalar(cudamath::DType::F64, figureId), cudamath::Value::str(path)});
+    } catch (const winrt::hresult_error& error) {
+        MessageBoxW(figureHwnd, error.message().c_str(), L"CudaMath", MB_OK | MB_ICONERROR);
+    } catch (const std::exception& error) {
+        MessageBoxW(figureHwnd, widen(error.what()).c_str(), L"CudaMath", MB_OK | MB_ICONERROR);
+    }
 }
 
 }  // namespace winrt::CudaMathGui::implementation

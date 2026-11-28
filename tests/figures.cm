@@ -1,0 +1,137 @@
+tests 'figures'
+
+% Figure commands. Each accepted shape returns a figure number. copyplot and saveplot use that number. A call with no array, or a matrix of the wrong shape, is rejected in the C++ checks so a thrown error does not stop this file.
+
+  test 'plot'
+    id = plot([1 2 3 4])
+    expect(id, 1)
+    column = [1; 2; 3; 4]
+    down = plot(column)
+    expect(down > id, 1)
+    pair = plot([1 2; 3 4; 5 6])
+    expect(pair > down, 1)
+    big = plot(zeros(5000, 1))
+    expect(big > pair, 1)
+    expect(copyplot(id), id)
+    expect(saveplot(id, 'tests/_out/plot.pdf'), 'tests/_out/plot.pdf')
+  end
+
+  test 'scatter'
+    x = [1; 2; 3; 4]
+    y = [4; 3; 2; 1]
+    id = scatter(x, y)
+    expect(id > 0, 1)
+    pair = scatter([1 2; 3 4; 5 6])
+    expect(pair > id, 1)
+    big = scatter(zeros(5000, 2))
+    expect(big > pair, 1)
+    expect(copyplot(id), id)
+    expect(saveplot(id, 'tests/_out/scatter.pdf'), 'tests/_out/scatter.pdf')
+  end
+
+  test 'scatter3'
+    x = [1; 2; 3; 4]
+    y = [2; 3; 4; 5]
+    z = [3; 4; 5; 6]
+    id = scatter3(x, y, z)
+    expect(id > 0, 1)
+    triple = scatter3([1 2 3; 4 5 6; 7 8 9])
+    expect(triple > id, 1)
+    big = scatter3(zeros(5000, 3))
+    expect(big > triple, 1)
+    expect(copyplot(id), id)
+    expect(saveplot(id, 'tests/_out/scatter3.pdf'), 'tests/_out/scatter3.pdf')
+  end
+
+  test 'plot3'
+    x = [1; 2; 3; 4]
+    y = [2; 3; 4; 5]
+    z = [3; 4; 5; 6]
+    id = plot3(x, y, z)
+    expect(id > 0, 1)
+    triple = plot3([1 2 3; 4 5 6; 7 8 9])
+    expect(triple > id, 1)
+    big = plot3(zeros(5000, 3))
+    expect(big > triple, 1)
+    expect(copyplot(id), id)
+    expect(saveplot(id, 'tests/_out/plot3.pdf'), 'tests/_out/plot3.pdf')
+  end
+
+  test 'bar'
+    id = bar([1 2 3 4])
+    expect(id > 0, 1)
+    series = bar([1 2; 3 4; 5 6])
+    expect(series > id, 1)
+    big = bar(zeros(5000, 1))
+    expect(big > series, 1)
+    expect(copyplot(id), id)
+    expect(saveplot(id, 'tests/_out/bar.pdf'), 'tests/_out/bar.pdf')
+  end
+
+  test 'barh'
+    id = barh([1 2 3 4])
+    expect(id > 0, 1)
+    series = barh([1 2; 3 4; 5 6])
+    expect(series > id, 1)
+    big = barh(zeros(5000, 1))
+    expect(big > series, 1)
+    expect(copyplot(id), id)
+    expect(saveplot(id, 'tests/_out/barh.pdf'), 'tests/_out/barh.pdf')
+  end
+
+  test 'bar3'
+    id = bar3([1 2; 3 4])
+    expect(id > 0, 1)
+    wide = bar3(zeros(8, 6))
+    expect(wide > id, 1)
+    big = bar3(zeros(40, 30))
+    expect(big > wide, 1)
+    expect(copyplot(id), id)
+    expect(saveplot(id, 'tests/_out/bar3.pdf'), 'tests/_out/bar3.pdf')
+  end
+
+  test 'histogram'
+    id = histogram([1 1 2 3 3 3])
+    expect(id > 0, 1)
+    column = histogram([1; 2; 2; 4])
+    expect(column > id, 1)
+    big = histogram(zeros(5000, 1))
+    expect(big > column, 1)
+    expect(copyplot(id), id)
+    expect(saveplot(id, 'tests/_out/histogram.pdf'), 'tests/_out/histogram.pdf')
+  end
+
+  test 'surf'
+    id = surf([1 2 3; 4 5 6; 7 8 9])
+    expect(id > 0, 1)
+    grid = surf(zeros(8, 6))
+    expect(grid > id, 1)
+    big = surf(zeros(64, 48))
+    expect(big > grid, 1)
+    expect(copyplot(id), id)
+    expect(saveplot(id, 'tests/_out/surf.pdf'), 'tests/_out/surf.pdf')
+  end
+
+  test 'mesh'
+    id = mesh([1 2 3; 4 5 6; 7 8 9])
+    expect(id > 0, 1)
+    grid = mesh(zeros(8, 6))
+    expect(grid > id, 1)
+    big = mesh(zeros(64, 48))
+    expect(big > grid, 1)
+    expect(copyplot(id), id)
+    expect(saveplot(id, 'tests/_out/mesh.pdf'), 'tests/_out/mesh.pdf')
+  end
+
+  test 'copyplot and saveplot'
+    first = plot([1 2 3 4])
+    expect(copyplot(), first)
+    expect(saveplot('tests/_out/current.pdf'), 'tests/_out/current.pdf')
+    second = scatter([1 2; 3 4; 5 6])
+    expect(copyplot(), second)
+    expect(copyplot(first), first)
+    expect(saveplot(first, 'tests/_out/first.pdf'), 'tests/_out/first.pdf')
+    expect(saveplot(second, 'tests/_out/second.pdf'), 'tests/_out/second.pdf')
+  end
+
+end tests

@@ -7,9 +7,11 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace cudamath {
 struct Session;
@@ -19,7 +21,8 @@ namespace winrt::CudaMathGui::implementation {
 
 struct TabState {
     cudamath::Session* session{nullptr};
-    Microsoft::UI::Xaml::Controls::TextBox output{nullptr};
+    Microsoft::UI::Xaml::Controls::ScrollViewer outputScroll{nullptr};
+    Microsoft::UI::Xaml::Controls::TextBlock output{nullptr};
     Microsoft::UI::Xaml::Controls::TextBox input{nullptr};
     Microsoft::UI::Xaml::Controls::ListView symbols{nullptr};
     Microsoft::UI::Xaml::Controls::TextBlock source{nullptr};
@@ -35,10 +38,17 @@ struct TabState {
     double restoreTop{0};
     double restoreWidth{0};
     double restoreHeight{0};
+    std::set<int> shownFigures;
+    std::vector<std::wstring> commands;
+    std::wstring draft;
+    std::size_t commandIndex{0};
 };
+
+struct FigureWindow;
 
 struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
+    ~MainWindow();
 
     void NewWorkspaceClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OpenWorkspaceClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -80,6 +90,13 @@ private:
     void RefreshStatus();
     void RebuildWindowMenu();
     void RemoveTab(int id);
+    void ShowFigures(int id);
+    void OpenFigure(int documentId, int figureId);
+    void CloseFigures(int documentId);
+    void DropFigureWindow(int documentId, int figureId);
+    void CopyFigure(int documentId, int figureId);
+    void PrintFigure(const std::shared_ptr<FigureWindow>& figure);
+    winrt::fire_and_forget SaveFigureAsync(int documentId, int figureId, HWND figureHwnd);
     void Append(TabState& tab, const std::string& text);
     HWND WindowHandle();
     winrt::fire_and_forget CloseTabAsync(int id);
@@ -114,6 +131,7 @@ private:
     bool closing_{false};
     HWND hwnd_{nullptr};
     Microsoft::UI::Xaml::Window helpWindow_{nullptr};
+    std::vector<std::shared_ptr<FigureWindow>> figureWindows_;
 };
 
 }  // namespace winrt::CudaMathGui::implementation

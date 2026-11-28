@@ -15,6 +15,16 @@ struct UserFunction {
     std::string body;
 };
 
+// A chart owned by the session that created it. The pixels are a copy, so the
+// figure outlives later changes to the workspace arrays.
+struct Figure {
+    int id{0};
+    std::string kind;
+    int width{0};
+    int height{0};
+    std::vector<unsigned char> rgb;
+};
+
 // One workspace. The console app has one. Each GUI document window has one.
 // The cuRAND generator handle lives in the engine .cpp so this header
 // stays free of CUDA types.
@@ -31,6 +41,8 @@ struct Session {
 
     std::map<std::string, Value> vars;
     std::map<std::string, UserFunction> functions;
+    std::vector<Figure> figures;
+    int nextFigure{1};
 
     int suitePasses{0};
     int suiteFails{0};

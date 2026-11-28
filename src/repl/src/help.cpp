@@ -16,6 +16,8 @@ const char* kTypes =
 
 const char* kFunctions =
     "Functions\n"
+    "  plot, scatter, scatter3, plot3, bar, barh, bar3, histogram, surf, mesh\n"
+    "  copyplot(), copyplot(n), saveplot('chart.pdf'), saveplot(n, 'chart.pdf')\n"
     "  zeros, ones, eye, diag, linspace, repmat, reshape, tril, triu\n"
     "  size, numel, length, ndims, isempty, class, horzcat, vertcat, print, prn\n"
     "  double, single, int32, int64\n"

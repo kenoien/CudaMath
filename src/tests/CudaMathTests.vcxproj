@@ -55,6 +55,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="figures.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\engine\CudaMathEngine.vcxproj">

@@ -355,10 +355,10 @@ Each document window is one session. It has a border, a title bar, two panes, an
 
 The two panes are:
 
-- That session's REPL: input, history, and printed results. While the input is empty it shows `Enter expression here` in grey italic type. Enter runs the submission. Shift+Enter inserts a line.
+- That session's REPL: input, history, and printed results. While the input is empty it shows `Enter expression here` in grey italic type. Enter runs the submission. Shift+Enter inserts a line. Up shows the previous command typed in that document, and Down shows the next. Each document keeps its own list. Down from the newest command restores whatever was in the box before Up. When a result is printed, the output scrolls to the end of that result so the latest text stays visible.
 - A list of that session's variables and user functions
 
-The variable list shows one line per name: the name, the class, and the size, the same text `whos` prints. Selecting a function shows its source. Selecting a variable shows its elements; a matrix larger than 24 by 12 shows the first 24 rows and 12 columns. The list refreshes when a submission in that session finishes. The menu bar is File, Window, and Help. Window lists every open document by the same title shown on that document, including the unsaved `*`. The active document is checked. Choosing an entry brings that window to the front and makes it the active document, so File commands apply to it. `runtests`, `timer on`, and `timer off` are typed in that document's REPL. `help` and `?` typed there print the same command text the console prints, into that document. Clicking the Timer button on that document's status bar toggles that session's timer.
+The variable list shows one line per name: the name, the class, and the size, the same text `whos` prints. When the session has `ans`, that line is first. The other variables stay in alphabetical order, then the user functions. `whos` itself stays alphabetical. Selecting a function shows its source. Selecting a variable shows its elements; a matrix larger than 24 by 12 shows the first 24 rows and 12 columns. The list refreshes when a submission in that session finishes. The menu bar is File, Window, and Help. Window lists every open document by the same title shown on that document, including the unsaved `*`. The active document is checked. Choosing an entry brings that window to the front and makes it the active document, so File commands apply to it. `runtests`, `timer on`, and `timer off` are typed in that document's REPL. `help` and `?` typed there print the same command text the console prints, into that document. Clicking the Timer button on that document's status bar toggles that session's timer.
 
 ### Large calculations
 
@@ -409,6 +409,69 @@ The help window is a short document stored in the app, with three sections:
 - **Functions.** One line each for the built-ins in this spec, in the same groups: workspace, shape, cuRAND, elementwise math, reductions, cuBLAS, and cuSOLVER. Include `expect`, `run`, `runtests`, `timer`, `help`, `?`, `cudaversion`, and `memory`. `?` is the same command as `help`. The same section shows a user function: `function y = add(a, b)` through `end`, called as `add(1, 2)`. The call passes one value for each argument name, in that order, and the function returns the value assigned to `y`. `function y = name()` takes no arguments. `function show(a)` returns no value. The Types and Functions text is shared with the console `help` command.
 
 About shows the application name, the version, the line "Windows ARM64 for the NVIDIA N1X", the CUDA toolkit version the app was built with, and a one-line description: a MATLAB-style REPL that calls the CUDA math libraries.
+
+## Figures
+
+`help` lists the figure commands. The GUI opens an owned window for each new figure. The console prints the figure number and keeps the figure for `copyplot` and `saveplot`.
+
+Every array stays a matrix. A 3-D figure is two or three coordinate columns, or a height matrix. It is not a 3-D array. Excel calls vertical bars column charts. Most Excel charts labeled 3-D are shaded 2-D charts with no depth axis. MATLAB `bar3` and `scatter3` use a real third axis. The names below follow the MathWorks plot catalog and Microsoft's Office chart list.
+
+The first commands are `plot`, `scatter`, `scatter3`, `plot3`, `bar`, `barh`, `bar3`, `histogram`, `surf`, and `mesh`.
+
+| Graph | MATLAB | Excel | CudaMath |
+|---|---|---|---|
+| 2-D line | `plot(y)`, `plot(x,y)` | Line, or scatter with straight lines | `plot`. One vector uses `1:n` as x. Two vectors, or one n×2 matrix, supply x and y. |
+| Log axes | `semilogx`, `semilogy`, `loglog` | Logarithmic axis on a line or scatter chart | Later. Same inputs as `plot`, with a scale argument. |
+| Stairstep | `stairs(y)`, `stairs(x,y)` | No chart of this type | Later. Same inputs as `plot`. |
+| Area | `area` | Area, stacked area, 100% stacked area | Later. A vector, or a matrix whose columns are series. |
+| 2-D scatter | `scatter(x,y)` | XY (scatter): points, smooth lines, or straight lines | `scatter`. Two column vectors, or one n×2 matrix. |
+| 3-D line | `plot3(x,y,z)` | 3-D line, a ribbon per series on a depth axis | `plot3`. Three column vectors, or one n×3 matrix. |
+| 3-D scatter | `scatter3(x,y,z)` | No position scatter in z. A bubble chart uses the third column as marker size. | `scatter3`. Three column vectors, or one n×3 matrix. |
+| Bubble | `bubblechart`, `bubblechart3` | Bubble, and bubble with a 3-D effect | Later. n×3, where the third column is size. |
+| 2-D bars | `bar`, `barh` | Column and bar: clustered, stacked, and 100% stacked. The 3-D clustered forms have no depth axis. | `bar` and `barh`. A vector, or a matrix whose columns are series. |
+| 3-D bars | `bar3`, `bar3h` | 3-D column, series along a depth axis | `bar3`. A matrix: each column is a series along the depth axis. |
+| Histogram | `histogram` | Histogram, Pareto | `histogram`. One vector. |
+| Bivariate histogram | `histogram2` | No native chart | Later. Two column vectors of equal length. |
+| Stem | `stem`, `stem3` | No chart of this type | Later. Two vectors, or three vectors for `stem3`. |
+| Error bars | `errorbar` | Error bars added to a line or column chart | Later. y plus an error vector of the same length. |
+| Box plot | `boxchart` | Box and whisker | Later. A vector, or one box per matrix column. |
+| Surface | `surf`, `surfc`, `surfl` | 3-D surface | `surf`. A Z matrix, or X, Y, and Z grid matrices. |
+| Mesh | `mesh`, `meshc`, `meshz` | Wireframe 3-D surface | `mesh`, with the same inputs as `surf`. |
+| Contour | `contour`, `contourf`, `contour3` | Contour, wireframe contour | Later. A Z matrix. |
+| Image or heatmap | `imagesc`, `heatmap`, `pcolor` | No chart. Color scales are cell formatting. | Later. `imagesc` of one matrix. Color is the element value. |
+| Polar | `polarplot`, `polarscatter`, `polarhistogram` | Radar, which uses categories rather than an angle | Leave out. |
+| Vector field | `quiver`, `quiver3` | No chart of this type | Later. Coordinate matrices plus component matrices. |
+| Pie and doughnut | `piechart`, `donutchart` | Pie, 3-D pie, pie of pie, bar of pie, doughnut | Leave out. |
+| Volume | `slice`, `isosurface`, stream plots | No chart of this type | Leave out. These need 3-D arrays, and `ndims` is always 2. |
+| Geographic | `geoplot`, `geoscatter` | Filled map | Leave out. |
+| Stock | No base-MATLAB chart | High-low-close through volume-open-high-low-close | Leave out. |
+| Waterfall, funnel, treemap, sunburst, combo | `waterfall` is a surface style | Waterfall, funnel, treemap, sunburst, combo | Leave out. |
+
+Stacked and 100% bars, log scales, contours, and heatmaps can share the figure window after the first commands exist.
+
+### Figure windows
+
+A figure command runs in the evaluator, beside `print`. It reads the session arrays, copies the coordinates into a figure, and returns the figure number. The engine does not create a window and does not call WinUI. The copy includes only the vectors or grid the command plots. The GUI worker posts the finished submission to the UI thread, and that post creates a window for each figure that submission added. The worker keeps doing CUDA only.
+
+The popup is a top-level WinUI window, the same kind of object as Help. It is not a document in the MDI client. It has no session, no REPL, and no File command. The frame owns the window: the figure stays above the frame, minimizes with it, and closes when the frame closes. Each document remembers the figures its REPL created. Closing a figure removes that entry and leaves the workspace clean. Closing a document closes its figures, then destroys the session. Closing the frame still asks to save each dirty session, and the owned figures close with the frame.
+
+The figure owns the copied numbers. The session owns the variables. The copy is taken while the command runs, while that submission holds the CUDA context. A later assignment, `clear`, or closing the document frees the workspace arrays and leaves the figure's copy in place.
+
+The console does not open a window. It has one session, reads stdin on its main thread, and writes the result text to stdout. It has no dispatcher and no message loop. `CudaMathCli --runtests` stays headless. Both hosts run the same command. The GUI opens the owned window and prints a one-line description. The console prints that description and keeps the figure in that session.
+
+A figure command returns its figure number. `copyplot` and `saveplot` script the Copy and Save buttons for a figure of the session that runs the command. The current figure is the last one that session created and has not closed. `copyplot()` and `saveplot('chart.pdf')` use it. `copyplot(n)` and `saveplot(n, 'chart.pdf')` use figure `n` of that session. `copyplot` returns that figure number. `saveplot` returns the PDF path. A missing figure, a figure that belongs to another session, or a path that is not a `.pdf` file is an error. Both commands use the figure bitmap. `copyplot` places `PNG` and `CF_DIB` on the clipboard. `saveplot` writes one PDF page. The console can run them. They do not open a window, and they do not mark the workspace dirty. Closing a figure drops it. If it was current, the previous figure of that session becomes current.
+
+### Figure status bar
+
+The figure window has a status bar along the bottom of its client area, with three buttons: Print, Copy, and Save. They apply to the chart only. The title bar and the status bar are not part of the image. The figure draws the chart into a bitmap it owns, at the window DPI, and the window displays that bitmap. All three buttons use that bitmap. `RenderTargetBitmap` is not the source when the chart is a swap chain: in a WinUI 3 window that capture leaves the swap-chain area blank.
+
+Print opens the Windows print UI for the figure HWND. The GUI obtains `Windows.Graphics.Printing.PrintManager` from `IPrintManagerInterop::GetForWindow` and shows it with `ShowPrintUIForWindowAsync`. The task prints one `PrintDocument` page. Preview and the printed page draw the chart bitmap into the printable area and keep its aspect ratio. The user picks the printer in that dialog. Cancel leaves the disk and the clipboard unchanged.
+
+Copy puts two images on the clipboard from the figure HWND, and then gives Windows ownership of that memory so the picture remains after the figure closes. The first format is the registered format `PNG`: the bytes of a PNG file, from `RegisterClipboardFormat(L"PNG")`. The second is `CF_DIB`, a 24-bit device-independent bitmap on a white background. Windows synthesizes `CF_BITMAP` and `CF_DIBV5` from the DIB, so Copy does not place those itself. `DataPackage.SetBitmap` is not this path. It publishes the WinRT bitmap format, and a PNG stream passed to it is not the `PNG` clipboard format. Chromium, Edge, and other current apps paste `PNG` when it is present. Paint and older callers paste the DIB. JPEG is not used. Copy runs on the UI thread. A paste inserts the chart as a picture.
+
+Save asks for a PDF path with `FileSavePicker`, initialized on the figure HWND through `IInitializeWithWindow`, the same way a workspace save binds its picker to the frame HWND. The file type is PDF, and the suggested name is the figure title. After the user confirms a path, Save writes that file with the same PDF writer as `saveplot`: one page containing the chart bitmap. Cancel writes no file. Copy and Save call `copyplot` and `saveplot` directly. They do not submit another REPL command.
+
+None of the three buttons changes the workspace, the session dirty flag, or the figure's copy of the numbers. The console has no figure window, so it has none of these buttons. The `print` command still lists array elements. It is not the Print button.
 
 ## Version 1 boundaries
 

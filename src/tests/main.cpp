@@ -8,6 +8,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -156,6 +157,8 @@ void checkSuite(cudamath::Engine& engine, const std::string& path) {
 
 }  // namespace
 
+std::pair<int, int> checkFigures(cudamath::Engine& engine);
+
 int main() {
     locateRepo();
     std::filesystem::create_directories("tests/_out");
@@ -180,6 +183,12 @@ int main() {
         engine.destroySession(session);
     }
     checkSuite(engine, "tests/alltests.cm");
+    checkSuite(engine, "tests/figures.cm");
+    {
+        const auto figures = checkFigures(engine);
+        gPasses += figures.first;
+        gFailures += figures.second;
+    }
     {
         std::ifstream file("tests/_out/big.cma", std::ios::binary);
         std::stringstream buffer;

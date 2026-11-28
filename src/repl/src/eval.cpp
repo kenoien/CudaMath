@@ -12,6 +12,9 @@
 #include <stdexcept>
 
 namespace cudamath {
+
+Value makeFigure(Session& session, const std::string& kind, const std::vector<Value>& args);
+
 namespace {
 
 struct Frame {
@@ -201,6 +204,12 @@ private:
             if (args.size() != 1) throw EvalError(name + " needs one argument");
             return Value::str(args[0].listed());
         }
+        if (name == "plot" || name == "scatter" || name == "scatter3" || name == "plot3" || name == "bar" ||
+            name == "barh" || name == "bar3" || name == "histogram" || name == "surf" || name == "mesh") {
+            return makeFigure(session_, name, args);
+        }
+        if (name == "copyplot") return copyPlotFigure(session_, args);
+        if (name == "saveplot") return savePlotFigure(session_, args);
         if (name == "reshape") return reshape(args.at(0), positiveSize(args.at(1)), positiveSize(args.at(2)));
         if (name == "abs") return applyAbs(args.at(0));
         if (name == "sqrt") return applySqrt(args.at(0));
@@ -1219,10 +1228,14 @@ private:
     std::string runFileSaved(const std::string& source, bool) {
         auto vars = session_.vars;
         auto fns = session_.functions;
+        auto figures = session_.figures;
+        const auto nextFigure = session_.nextFigure;
         const auto seed = session_.rngSeed;
         const auto drawn = session_.rngDrawn;
         session_.vars.clear();
         session_.functions.clear();
+        session_.figures.clear();
+        session_.nextFigure = 1;
         session_.resetRng();
         session_.rngSeed = 0;
         session_.rngDrawn = 0;
@@ -1235,6 +1248,8 @@ private:
         } catch (...) {
             session_.vars = std::move(vars);
             session_.functions = std::move(fns);
+            session_.figures = std::move(figures);
+            session_.nextFigure = nextFigure;
             session_.resetRng();
             session_.rngSeed = seed;
             session_.rngDrawn = drawn;
@@ -1243,6 +1258,8 @@ private:
         const int fails = session_.suiteFails;
         session_.vars = std::move(vars);
         session_.functions = std::move(fns);
+        session_.figures = std::move(figures);
+        session_.nextFigure = nextFigure;
         session_.resetRng();
         session_.rngSeed = seed;
         session_.rngDrawn = drawn;
